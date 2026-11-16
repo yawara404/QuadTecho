@@ -143,8 +143,42 @@ node tests/frontend.cjs      # Vite 側のソース（frontend/src/app.js）を�
 - 公開は `./tunnel.sh start`（Cloudflare Tunnel `quadtecho` → 127.0.0.1:5002）が担当します。状態は `./tunnel.sh status` で確認できます。
 - Cloudflare の **Bot Fight Mode** が有効だと Googlebot が 403 になり、Search Console で「取得できません」になります。Security → Bots で Googlebot を許可するか、Bot Fight Mode を無効にしてください。
 - サーバー（`./start.sh`）やトンネルが停止中は公開URLへアクセスできないため、確認・インデックス登録は稼働中に行ってください。
+- 同じ画面が別URLで索引されないよう、次の 301 を入れています（`flask_server/app.py` の `QuadTechoPathPrefixMiddleware`）。
+  - `http://plan.wawa-app.me/QuadTecho/` → `https://plan.wawa-app.me/QuadTecho/`
+  - `https://plan.wawa-app.me/QuadTecho`（末尾スラッシュなし） → `https://plan.wawa-app.me/QuadTecho/`
 
-### 5. サイトアイコン（favicon）
+### 5. 検索結果の URL を `https://plan.wawa-app.me/QuadTecho/` に揃える
+
+旧URL `https://music.wawa-app.me/QuadTecho/` が Google の検索結果に残っている場合の手順です。
+`music.wawa-app.me` は現在 **TuneDrop が使用しているホスト**で、`/QuadTecho/` は 403 を返します
+（QuadTecho 側では 301 を返せないため、Google に **plan をインデックスさせる**ことで置き換えます）。
+
+1. **Search Console にプロパティを追加**: 「URL プレフィックス」で `https://plan.wawa-app.me/QuadTecho/` を登録。
+2. **所有権を確認**: 「HTML タグ」のトークンを `frontend/index.html` の
+   `<meta name="google-site-verification" content="..." />` に貼り、`npm run build` → 公開してから「確認」を押します。
+   旧 `music.wawa-app.me` のプロパティで発行されたトークンは **plan では使えません**（トークンはホストごとに発行されるため）。
+3. **サイトマップを送信**: `https://plan.wawa-app.me/QuadTecho/sitemap.xml`
+   （`<lastmod>` は内容を更新した日付にしておきます。更新すると再クロールの目安になります）
+4. **再クロールを依頼**: 「URL 検査」に `https://plan.wawa-app.me/QuadTecho/` を入れて「インデックス登録をリクエスト」。
+   数日〜数週間で plan のURLに差し替わります。
+5. **旧URLを早く消したい場合**: Search Console に `music.wawa-app.me` のプロパティが残っていれば
+   「削除」→「一時的な削除」で `/QuadTecho/` を指定できます（TuneDrop のページには影響しません）。
+   プロパティが無い場合は、plan のインデックスが進むのを待つのが確実です。
+
+確認:
+
+```bash
+for u in http://plan.wawa-app.me/QuadTecho/ https://plan.wawa-app.me/QuadTecho https://plan.wawa-app.me/; do
+  echo -n "$u => "; curl -s -o /dev/null -w '%{http_code} -> %{redirect_url}\n' "$u"
+done
+
+# Googlebot と同じ UA で 403 にならないか（Cloudflare の Bot Fight Mode 対策の確認）
+curl -s -o /dev/null -w '%{http_code}\n' \
+  -A 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' \
+  https://plan.wawa-app.me/QuadTecho/
+```
+
+### 6. サイトアイコン（favicon）
 - サイトアイコンは **OGP画像 `assets/ogp.png` 内のアプリアイコン部分を正方形に切り出して生成**しています（バナー(1200×630)をそのまま使うと 16px のタブでは潰れるため）。
 - **角丸は旧 favicon（`assets/quadtecho-mark.svg` の `rx=17` / viewBox 64）と同じ比率**で、四隅は透明にしています（タブで四角く見えないようにするため）。`apple-touch-icon` と Android のマスク対応アイコンは、OS 側が自前でマスクするので正方形のまま出力します。
 - 生成物: `assets/icons/` に `favicon-16/32/48/96.png`・`icon-144/192/512.png`・`apple-touch-icon.png`(180)・`icon-maskable-512.png`(Android のマスク対応)

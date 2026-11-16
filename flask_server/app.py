@@ -15,6 +15,7 @@ import unicodedata
 from datetime import datetime
 from flask import Flask, request, jsonify, redirect, send_from_directory
 from flask_cors import CORS
+from werkzeug.wrappers import Response
 
 
 def _normalize_login_id(value) -> str:
@@ -76,15 +77,63 @@ class QuadTechoPathPrefixMiddleware:
     これにより、画面の相対URL（./assets/app.js → /QuadTecho/assets/app.js）も、
     API（/QuadTecho/api/...）も同じ規則で解決でき、接頭辞の有無どちらでも動く
     （接頭辞なし＝サブドメイン直下で受けた場合はそのままのパスで処理する）。
+
+    あわせて、同じ内容が別URLで索引されないよう次のリダイレクトを行う
+    （canonical / sitemap / OGP は https://plan.wawa-app.me/QuadTecho/ に統一している）。
+      - http で来た公開リクエスト → https（Cloudflare の CF-Visitor / X-Forwarded-Proto で判定）
+      - /QuadTecho（末尾スラッシュなし） → /QuadTecho/
+    GET/HEAD は 301、それ以外（API の POST など）はメソッドを保つ 308 を返す。
     """
 
-    def __init__(self, wsgi_app, prefix="/QuadTecho"):
+    # http → https を強制する公開ホスト（Host ヘッダ偽装によるオープンリダイレクトを防ぐ）
+    DEFAULT_PUBLIC_HOST = "plan.wawa-app.me"
+
+    def __init__(self, wsgi_app, prefix="/QuadTecho", public_host=None):
         self.wsgi_app = wsgi_app
         self.prefix = prefix
+        self.public_host = (public_host or os.environ.get("QUADTECHO_PUBLIC_HOST")
+                            or self.DEFAULT_PUBLIC_HOST).lower()
+
+    @staticmethod
+    def _redirect(environ, start_response, location):
+        """リダイレクト応答を返す（301。GET/HEAD 以外はメソッドを保つ 308）。"""
+        query = environ.get("QUERY_STRING", "")
+        if query:
+            location = f"{location}?{query}"
+        code = 301 if environ.get("REQUEST_METHOD", "GET") in ("GET", "HEAD") else 308
+        response = Response(status=code, headers={"Location": location})
+        return response(environ, start_response)
+
+    @staticmethod
+    def _is_plain_http(environ):
+        """公開リクエストが http で来たかを判定する。
+
+        Cloudflare Tunnel は `CF-Visitor: {"scheme":"http"}` を付ける。
+        Waitress は既定で X-Forwarded-* を破棄する（clear_untrusted_proxy_headers）ため、
+        CF-Visitor を第一に、無ければ X-Forwarded-Proto を見る。
+        ローカル（http://127.0.0.1:5002）はどちらも無いので判定は False になる。
+        """
+        visitor = environ.get("HTTP_CF_VISITOR", "").replace(" ", "")
+        if visitor:
+            return '"scheme":"http"' in visitor
+        return environ.get("HTTP_X_FORWARDED_PROTO", "").lower() == "http"
 
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO", "")
-        if path == self.prefix or path.startswith(self.prefix + "/"):
+
+        # ① http → https。公開ホスト（plan.wawa-app.me）宛てだけを対象にし、
+        #    ローカルの http://127.0.0.1:5002 などはそのまま動かす。
+        #    Location を相対パスにすると同じ http に戻ってループするため、https を明示する。
+        host = environ.get("HTTP_HOST", "").split(":")[0].lower()
+        if host == self.public_host and self._is_plain_http(environ):
+            location = f"{environ.get('SCRIPT_NAME', '')}{path}" or "/"
+            return self._redirect(environ, start_response, f"https://{host}{location}")
+
+        # ② /QuadTecho → /QuadTecho/（末尾スラッシュなしは 301 で正規URLへ）
+        if path == self.prefix:
+            return self._redirect(environ, start_response, self.prefix + "/")
+
+        if path.startswith(self.prefix + "/"):
             environ["SCRIPT_NAME"] = environ.get("SCRIPT_NAME", "") + self.prefix
             environ["PATH_INFO"] = path[len(self.prefix):] or "/"
         return self.wsgi_app(environ, start_response)

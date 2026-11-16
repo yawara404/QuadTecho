@@ -47,6 +47,88 @@ class ServerConfigTests(unittest.TestCase):
         self.assertIsInstance(port, int)
         self.assertGreaterEqual(port, 5000)
 
+    # ===== 正規URLへのリダイレクト（Google に同じ画面を別URLで索引させない） =====
+    def test_prefix_without_trailing_slash_redirects_to_canonical(self):
+        """/QuadTecho（スラッシュなし）は /QuadTecho/ へ 301 する。"""
+        res = self.client.get('/QuadTecho')
+        self.assertEqual(res.status_code, 301)
+        self.assertEqual(res.headers['Location'], '/QuadTecho/')
+
+    def test_prefix_redirect_keeps_query_string(self):
+        res = self.client.get('/QuadTecho?tab=board')
+        self.assertEqual(res.status_code, 301)
+        self.assertEqual(res.headers['Location'], '/QuadTecho/?tab=board')
+
+    def test_public_http_request_redirects_to_https(self):
+        """Cloudflare 経由の http アクセスは https の正規URLへ寄せる。"""
+        res = self.client.get(
+            '/QuadTecho/',
+            base_url='http://plan.wawa-app.me',
+            environ_overrides={'HTTP_X_FORWARDED_PROTO': 'http'},
+        )
+        self.assertEqual(res.status_code, 301)
+        self.assertEqual(res.headers['Location'], 'https://plan.wawa-app.me/QuadTecho/')
+
+    def test_public_https_request_serves_app(self):
+        res = self.client.get(
+            '/QuadTecho/',
+            base_url='https://plan.wawa-app.me',
+            environ_overrides={'HTTP_X_FORWARDED_PROTO': 'https'},
+        )
+        self.assertEqual(res.status_code, 200)
+
+    def test_http_request_via_cloudflare_redirects_to_https(self):
+        """Cloudflare Tunnel は CF-Visitor でスキームを伝える。
+
+        Waitress は既定で X-Forwarded-* を破棄するため、CF-Visitor でも判定できる必要がある。
+        """
+        res = self.client.get(
+            '/QuadTecho/',
+            base_url='http://plan.wawa-app.me',
+            environ_overrides={'HTTP_CF_VISITOR': '{"scheme":"http"}'},
+        )
+        self.assertEqual(res.status_code, 301)
+        self.assertEqual(res.headers['Location'], 'https://plan.wawa-app.me/QuadTecho/')
+
+    def test_https_request_via_cloudflare_serves_app(self):
+        res = self.client.get(
+            '/QuadTecho/',
+            base_url='https://plan.wawa-app.me',
+            environ_overrides={'HTTP_CF_VISITOR': '{"scheme":"https"}'},
+        )
+        self.assertEqual(res.status_code, 200)
+
+    def test_other_host_is_not_redirected_to_https(self):
+        """Host ヘッダ偽装で外部サイトへ飛ばされないよう、公開ホスト以外は対象外にする。"""
+        res = self.client.get(
+            '/QuadTecho/',
+            base_url='http://example.com',
+            environ_overrides={'HTTP_CF_VISITOR': '{"scheme":"http"}'},
+        )
+        self.assertEqual(res.status_code, 200)
+
+    def test_local_request_without_forwarded_proto_is_not_redirected(self):
+        """ローカル（127.0.0.1:5002）や Vite の proxy はそのまま動かす。"""
+        res = self.client.get('/QuadTecho/')
+        self.assertEqual(res.status_code, 200)
+
+    def test_api_post_over_http_redirects_with_308_to_keep_method(self):
+        """POST は 301 だと GET に変わるため、メソッドを保つ 308 を返す。"""
+        res = self.client.post(
+            '/QuadTecho/api/board',
+            json={},
+            base_url='http://plan.wawa-app.me',
+            environ_overrides={'HTTP_X_FORWARDED_PROTO': 'http'},
+        )
+        self.assertEqual(res.status_code, 308)
+        self.assertEqual(res.headers['Location'], 'https://plan.wawa-app.me/QuadTecho/api/board')
+
+    def test_canonical_url_served_by_sitemap_document(self):
+        """sitemap が案内するURL（/QuadTecho/sitemap.xml）を配信できている。"""
+        res = self.client.get('/QuadTecho/sitemap.xml')
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('https://plan.wawa-app.me/QuadTecho/', res.get_data(as_text=True))
+
 
 if __name__ == '__main__':
     unittest.main()
