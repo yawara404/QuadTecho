@@ -48,10 +48,15 @@
       <!-- ユーザーバッジ ＆ サーバー状態 ＆ 保存ボタン -->
       <div class="header-controls">
         <button class="header-help icon-button" @click="guideDialog.open()" aria-label="使い方を見る" title="使い方を見る"><AppIcon name="help" /></button>
-        <div class="server-badge" :title="isFlaskOnline ? 'サーバーと同期しています' : 'このブラウザに保存しています'">
-          <span :class="['status-dot', isFlaskOnline ? 'online' : 'offline']"></span>
-          <span>{{ isFlaskOnline ? '同期中' : 'この端末に保存' }}</span>
-        </div>
+        <button type="button" class="server-badge" :class="{ 'is-pending': syncPending }" @click="retrySync"
+          :title="syncPending
+            ? 'サーバーに保存できていません。クリックで再試行します'
+            : (isFlaskOnline
+              ? 'サーバーと同期しています（クリックで接続を再確認）'
+              : 'このブラウザに保存しています（クリックで再接続）')">
+          <span :class="['status-dot', isFlaskOnline && !syncPending ? 'online' : 'offline']"></span>
+          <span>{{ syncPending ? '未同期・再試行' : (isFlaskOnline ? '同期中' : 'この端末に保存') }}</span>
+        </button>
 
         <button type="button" class="user-pill" @click="showUserModal = true" aria-label="アカウントを開く">
           <span class="user-pill-avatar">
@@ -96,10 +101,16 @@
       </button>
     </aside>
 
-    <!-- トースト通知 -->
-    <div v-if="toast" :class="['toast-banner', toast.type]" role="status" aria-live="polite">
-      <span>{{ toast.icon }}</span>
-      <span>{{ toast.text }}</span>
+    <!-- トースト通知: ホバー・フォーカス中は自動で消さず、読み切れるようにする -->
+    <div v-if="toast" :class="['toast-banner', toast.type]" :role="toast.type === 'error' ? 'alert' : 'status'"
+      aria-live="polite" @mouseenter="pauseToast" @mouseleave="resumeToast" @focusin="pauseToast"
+      @focusout="resumeToast">
+      <span class="toast-icon" aria-hidden="true">{{ toast.icon }}</span>
+      <span class="toast-text">{{ toast.text }}</span>
+      <button v-if="toast.action" type="button" class="toast-action" @click="runToastAction">
+        {{ toast.action.label }}
+      </button>
+      <button type="button" class="toast-close" aria-label="通知を閉じる" @click="dismissToast">✕</button>
     </div>
 
     <main id="main-content" class="workspace-main" tabindex="-1">

@@ -4,6 +4,7 @@ Run with: python3 -m unittest discover -s tests
 """
 import sys
 import tempfile
+import gzip
 import unittest
 from pathlib import Path
 
@@ -46,6 +47,42 @@ class ServerConfigTests(unittest.TestCase):
         port = self.app.resolve_port()
         self.assertIsInstance(port, int)
         self.assertGreaterEqual(port, 5000)
+
+    # ===== 配信の最適化（gzip・キャッシュ） =====
+    # 画面の JS/CSS は 1 ファイルにまとまっているため、無圧縮のままだと
+    # モバイル回線で待たされやすい。転送量とキャッシュの扱いを固定する。
+    def test_versioned_asset_is_gzipped_and_cached_immutably(self):
+        res = self.client.get('/assets/app.js?v=202601010000',
+                              headers={'Accept-Encoding': 'gzip'})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.headers.get('Content-Encoding'), 'gzip')
+        self.assertIn('immutable', res.headers.get('Cache-Control', ''))
+        self.assertIn('Accept-Encoding', res.headers.get('Vary', ''))
+        self.assertGreater(len(gzip.decompress(res.data)), 1000)
+
+    def test_asset_without_version_uses_short_cache(self):
+        res = self.client.get('/assets/ogp.png')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.headers.get('Cache-Control'), 'public, max-age=3600')
+
+    def test_asset_is_not_compressed_without_gzip_support(self):
+        res = self.client.get('/assets/app.js?v=1')
+        self.assertEqual(res.status_code, 200)
+        self.assertIsNone(res.headers.get('Content-Encoding'))
+
+    def test_conditional_asset_request_stays_304(self):
+        first = self.client.get('/assets/app.js?v=1', headers={'Accept-Encoding': 'gzip'})
+        res = self.client.get('/assets/app.js?v=1', headers={
+            'Accept-Encoding': 'gzip',
+            'If-None-Match': first.headers['ETag'],
+        })
+        self.assertEqual(res.status_code, 304)
+        self.assertIn('immutable', res.headers.get('Cache-Control', ''))
+
+    def test_index_keeps_revalidating_after_build(self):
+        res = self.client.get('/QuadTecho/')
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('no-cache', res.headers.get('Cache-Control', ''))
 
     # ===== 正規URLへのリダイレクト（Google に同じ画面を別URLで索引させない） =====
     def test_prefix_without_trailing_slash_redirects_to_canonical(self):

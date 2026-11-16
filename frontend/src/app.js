@@ -87,6 +87,30 @@ export function setupQuadTecho() {
         const deskRef = ref(null);
         const tabbarRef = ref(null);
         const toast = ref(null);
+        // トーストは読み切れる長さ表示し、マウスが乗っている間・フォーカス中は消さない。
+        // action を渡すと「元に戻す」「再試行」などのボタンを添えられる。
+        let toastTimer = null;
+        const toastPaused = ref(false);
+        // サーバーへ保存できていない変更が残っているか（ヘッダーに「未同期」と表示）
+        const syncPending = ref(readPendingSyncPages().length > 0);
+        // 送信に失敗したページを記録しておく。再読み込み後にサーバーの古い内容で
+        // 上書きして「編集が消えた」ように見えるのを防ぐ（ローカルを優先して再送する）。
+        const PENDING_SYNC_KEY = 'quadtecho_pending_sync_pages';
+        function readPendingSyncPages() {
+          try {
+            const raw = JSON.parse(localStorage.getItem(PENDING_SYNC_KEY) || '[]');
+            return Array.isArray(raw) ? raw.map(Number).filter(n => Number.isFinite(n)) : [];
+          } catch (_) {
+            return [];
+          }
+        }
+        function setPageSyncPending(pageId, pending) {
+          const ids = new Set(readPendingSyncPages());
+          const id = Number(pageId);
+          if (pending) ids.add(id); else ids.delete(id);
+          try { localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify([...ids])); } catch (_) { }
+          syncPending.value = ids.size > 0;
+        }
 
         // 手帳ステージの画面中央配置 ＆ 自由移動（パン）
         const stagePos = ref({ x: 0, y: 0 });
@@ -921,9 +945,45 @@ export function setupQuadTecho() {
           currentTab.value = 'canvas';
         }
 
-        function triggerToast(text, type = 'success', icon = '✅') {
-          toast.value = { text, type, icon };
-          setTimeout(() => { if (toast.value?.text === text) toast.value = null; }, 3200);
+        // 通知の表示時間。エラーは読み終えるまで長めに残す。
+        const TOAST_DURATION = { success: 4200, info: 4600, error: 7000 };
+        function clearToastTimer() {
+          if (toastTimer != null && typeof clearTimeout === 'function') clearTimeout(toastTimer);
+          toastTimer = null;
+        }
+        function scheduleToastClose(text, type) {
+          clearToastTimer();
+          const duration = TOAST_DURATION[type] || TOAST_DURATION.info;
+          toastTimer = setTimeout(() => {
+            toastTimer = null;
+            if (toast.value?.text === text) toast.value = null;
+          }, duration);
+        }
+        function dismissToast() {
+          clearToastTimer();
+          toastPaused.value = false;
+          toast.value = null;
+        }
+        // マウスが乗った／キーボードでフォーカスしたら閉じるのを止める
+        function pauseToast() {
+          if (!toast.value) return;
+          toastPaused.value = true;
+          clearToastTimer();
+        }
+        function resumeToast() {
+          if (!toast.value || !toastPaused.value) return;
+          toastPaused.value = false;
+          scheduleToastClose(toast.value.text, toast.value.type);
+        }
+        function runToastAction() {
+          const action = toast.value?.action;
+          dismissToast();
+          if (action && typeof action.run === 'function') action.run();
+        }
+        function triggerToast(text, type = 'success', icon = '✅', action = null) {
+          toastPaused.value = false;
+          toast.value = { text, type, icon, action: action || null };
+          scheduleToastClose(text, type);
         }
 
         // ================= 手帳ステージの自由移動（ドラッグ・パン ＆ ピンチズーム） =================
@@ -1382,10 +1442,28 @@ export function setupQuadTecho() {
         }
 
         function removeItem(id) {
+          const index = items.value.findIndex(i => i.id === id);
+          if (index < 0) return;
           recordHistory();
-          items.value = items.value.filter(i => i.id !== id);
+          const [removed] = items.value.splice(index, 1);
           if (selectedId.value === id) selectedId.value = null;
-          triggerToast('アイテムを剥がしました', 'info', '🗑️');
+          // 剥がした直後なら「元に戻す」で戻せるようにする（Undo履歴は消費しない）
+          triggerToast(
+            `${removed.item_type === 'sticky_note' ? '付箋' : 'アイテム'}を剥がしました`,
+            'info', '🗑️',
+            { label: '元に戻す', run: () => restoreItem(removed, index) }
+          );
+        }
+
+        // removeItem で剥がしたアイテムを元の重なり順の位置へ戻す
+        function restoreItem(item, index) {
+          if (!item || items.value.some(i => i.id === item.id)) return;
+          const next = items.value.slice();
+          const at = Math.max(0, Math.min(Number.isInteger(index) ? index : next.length, next.length));
+          next.splice(at, 0, item);
+          items.value = next;
+          selectedId.value = item.id;
+          triggerToast('剥がしたアイテムを戻しました ↩', 'success', '↩');
         }
 
         // ================= 手帳ページ管理 =================
@@ -1420,6 +1498,22 @@ export function setupQuadTecho() {
 
         async function loadPageItems(pageId) {
           selectedId.value = null;
+          const key = `quadtecho_items_page_${pageId}`;
+          // 前回サーバーへ送れなかったページは、この端末の内容のほうが新しい。
+          // サーバーの古い内容で上書きしないよう、ローカルを優先して裏で再送する。
+          if (isFlaskOnline.value && readPendingSyncPages().includes(Number(pageId))) {
+            const pendingLocal = localStorage.getItem(key);
+            if (pendingLocal) {
+              try {
+                items.value = JSON.parse(pendingLocal);
+                markItemsSaved();
+                syncPending.value = true;
+                // 画面表示を待たせないよう、再送はバックグラウンドで行う
+                saveCurrentPage(false).catch(() => { });
+                return;
+              } catch (_) { }
+            }
+          }
           if (isFlaskOnline.value) {
             try {
               const res = await fetch(`${activeFlaskUrl}/api/pages/${pageId}/items`);
@@ -1427,12 +1521,11 @@ export function setupQuadTecho() {
               if (data.success) {
                 items.value = data.items;
                 markItemsSaved();
+                setPageSyncPending(pageId, false);
                 return;
               }
             } catch (_) { }
           }
-
-          const key = `quadtecho_items_page_${pageId}`;
           const saved = localStorage.getItem(key);
           if (saved) {
             items.value = JSON.parse(saved);
@@ -1467,7 +1560,13 @@ export function setupQuadTecho() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ user_id: currentUser.value.id, items: items.value })
-              }).catch(() => { });
+              })
+                .then(res => res.ok ? res.json() : Promise.reject(new Error('sync failed')))
+                .then(data => {
+                  if (!data || !data.success) throw new Error('sync failed');
+                  setPageSyncPending(prevPageId, false);
+                })
+                .catch(() => { setPageSyncPending(prevPageId, true); });
             }
 
             // 移動先ページをセット＆永続化
@@ -1672,17 +1771,45 @@ export function setupQuadTecho() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ user_id: currentUser.value.id, items: items.value })
               });
-              const data = await res.json();
-              if (data.success && showNotice) {
-                triggerToast('Flaskサーバーに保存しました！');
+              const data = await res.json().catch(() => ({}));
+              if (res.ok && data.success) {
+                setPageSyncPending(pageId, false);
+                if (showNotice) triggerToast('サーバーに保存しました ☁️', 'success', '✅');
                 return;
               }
-            } catch (_) { }
+              throw new Error(data.error || 'sync failed');
+            } catch (_) {
+              // 手元（この端末）には保存できている。サーバーへは届いていないことを隠さず伝える。
+              setPageSyncPending(pageId, true);
+              if (showNotice) {
+                triggerToast(
+                  'この端末に保存しました（サーバー未同期）', 'error', '📴',
+                  { label: '再試行', run: () => saveCurrentPage(true) }
+                );
+              }
+              return;
+            }
           }
 
-          if (showNotice) {
-            triggerToast('現在のページを保存しました！');
+          // サーバー未接続時はこの端末だけに保存する（未同期という表現は使わない）
+          if (showNotice) triggerToast('この端末に保存しました 💾', 'info', '💾');
+        }
+
+        // ヘッダーのバッジから、接続確認・同期待ちの保存をやり直す
+        async function retrySync() {
+          if (!isFlaskOnline.value) {
+            const online = await probeFlaskOnce();
+            if (!online) {
+              triggerToast('サーバーに接続できません。この端末に保存しています', 'error', '📴');
+              return;
+            }
+            await onFlaskConnected();
           }
+          if (isDirty.value || syncPending.value) {
+            await saveCurrentPage(true);
+            return;
+          }
+          triggerToast('サーバーと同期しています ☁️', 'info', '☁️');
         }
 
         // ================= ユーザー切り替え =================
@@ -3106,6 +3233,10 @@ export function setupQuadTecho() {
           fetchBoard();
           fetchMyStickers();
           triggerToast('Flaskサーバーに接続しました。保存先をサーバーに切り替えました ☁️');
+          // オフライン中に編集した内容が残っていれば、接続復帰と同時に同期しておく
+          if (isDirty.value || syncPending.value) {
+            await saveCurrentPage(true);
+          }
         }
 
         function startFlaskProbe() {
@@ -3280,6 +3411,8 @@ export function setupQuadTecho() {
           tabDragPoint, startTabPointerDrag, clickPageTab, startPageTabDrag, onDeskDragOver, onDeskDrop, dropImageOnSheet, placePageBeside, openAddSheetModal, addSheetFromList, showAddSheetModal, arrangeSheets, closeSheet, isSheetOpen, openTabs, startSheetDrag,
           importImages, pasteImage,
           isSwitchingPage, isFlaskOnline, currentTab, notebookRef, deskRef, tabbarRef, toast,
+          dismissToast, pauseToast, resumeToast, runToastAction,
+          syncPending, retrySync,
           mobileMenuOpen, toggleMobileMenu, openMobileTab,
           stagePos, isDraggingStage, isPaletteCollapsed, mobilePaletteOpen, toggleMobilePalette, startStageDrag, resetStagePos,
           onDeskWheel, onGestureStart, onGestureChange, onGestureEnd,
@@ -3300,7 +3433,7 @@ export function setupQuadTecho() {
           folderNameById, getFolderPageCount, movePageToFolder, onFolderDragOver, onFolderDrop,
           stickyColors, selectedColor, newStickyContent, presetStickers,
           items, selectedId, activeItem, canResizeItem, stickyFontSize, setStickyFontSize, commitStickyFontSize, resetStickySize, startDrag, addSticky, addPreset,
-          handleImageFile, removeItem,
+          handleImageFile, removeItem, restoreItem,
           boardPosts, showNewBoardModal, newBoardTitle, newBoardContent,
           switchToBoard, submitBoardPost, boardSearch, boardFilter, boardSort, boardBusy, boardLoading, boardError,
           expandedPost, replyDrafts, boardFilters, filteredBoardPosts, boardTime, fetchBoard, toggleBoardLike, submitBoardComment,

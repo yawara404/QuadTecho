@@ -10,6 +10,7 @@ QuadTecho (クアッド・テチョウ) Flask バックエンドAPIサーバー
 
 import os
 import uuid
+import gzip
 import sqlite3
 import unicodedata
 from datetime import datetime
@@ -68,6 +69,87 @@ ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
 # （/robots.txt ・ /sitemap.xml ・ /site.webmanifest）・画像や CSS/JS（/assets/ 配下）だけ。
 # README・DB・ソース（*.py など）は配信しない（パスを明示しているので取得できない）。
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+# ===== 配信の最適化（転送量と待ち時間を減らす） =====
+# 画面の JS/CSS は 1 ファイルにまとまっているため、無圧縮だとモバイル回線で
+# 待たされやすい。テキスト系の応答だけ gzip し、ビルド済みアセットは
+# ?v= 付きなら内容が変わらない前提で長くキャッシュさせる。
+COMPRESSIBLE_MIMES = {
+    "text/html",
+    "text/css",
+    "text/javascript",
+    "text/plain",
+    "text/xml",
+    "application/javascript",
+    "application/json",
+    "application/xml",
+    "application/manifest+json",
+    "image/svg+xml",
+}
+MIN_GZIP_BYTES = 1024
+IMMUTABLE_ASSET_MAX_AGE = 60 * 60 * 24 * 365  # 1年（?v= が変われば別URL扱い）
+DEFAULT_ASSET_MAX_AGE = 60 * 60  # 1時間（ogp.png など ?v= の無いファイル）
+
+
+def _append_vary(response, value: str) -> None:
+    """Vary ヘッダーを重複させずに追記する。"""
+    current = response.headers.get("Vary")
+    if not current:
+        response.headers["Vary"] = value
+    elif value.lower() not in current.lower():
+        response.headers["Vary"] = f"{current}, {value}"
+
+
+@app.after_request
+def optimize_delivery(response):
+    """静的ファイルのキャッシュ指示と gzip 圧縮で、体感の待ち時間を短くする。"""
+    path = request.path or ""
+
+    if path.startswith("/assets/"):
+        # ビルド時に ?v=<ビルド時刻> が付く JS/CSS/アイコンは内容が固定。
+        # 付け忘れた画像（OGPなど）は短めにして、差し替えが反映されない事故を防ぐ。
+        if request.args.get("v"):
+            response.headers["Cache-Control"] = (
+                f"public, max-age={IMMUTABLE_ASSET_MAX_AGE}, immutable"
+            )
+        else:
+            response.headers["Cache-Control"] = f"public, max-age={DEFAULT_ASSET_MAX_AGE}"
+    elif path.startswith("/uploads/"):
+        response.headers["Cache-Control"] = "public, max-age=604800"  # 7日
+    elif path in ("/", "/index.html") or path.endswith("/"):
+        # HTML は毎回確認させ、ビルド後の ?v= をすぐ反映する
+        response.headers["Cache-Control"] = "no-cache"
+
+    _append_vary(response, "Accept-Encoding")
+
+    content_type = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    accepts_gzip = "gzip" in (request.headers.get("Accept-Encoding") or "").lower()
+    can_compress = (
+        request.method == "GET"
+        and response.status_code == 200
+        and accepts_gzip
+        and "Content-Encoding" not in response.headers
+        and "Range" not in request.headers
+        and content_type in COMPRESSIBLE_MIMES
+        and response.content_length is not None
+        and response.content_length >= MIN_GZIP_BYTES
+    )
+    if can_compress:
+        # send_from_directory はファイルをストリームで返す（direct_passthrough）。
+        # gzip するときだけ全体を読み込み、圧縮後の内容で置き換える。
+        response.direct_passthrough = False
+        stream = response.response
+        data = response.get_data()
+        # 読み切ったファイルは明示的に閉じる（GC待ちでFDを残さない）
+        close_stream = getattr(stream, "close", None)
+        if callable(close_stream):
+            close_stream()
+        compressed = gzip.compress(data, compresslevel=6, mtime=0)
+        # 元より小さくならない（すでに圧縮済みなど）場合はそのまま返す
+        if len(compressed) < len(data):
+            response.set_data(compressed)
+            response.headers["Content-Encoding"] = "gzip"
+    return response
 
 
 class QuadTechoPathPrefixMiddleware:

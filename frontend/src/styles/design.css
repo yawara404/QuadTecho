@@ -135,6 +135,32 @@ button:disabled {
 .status-dot.online {
   background: #6d9165;
 }
+.status-dot.offline {
+  background: #c98a4b;
+}
+/* サーバー状態バッジは「押して再接続・再試行」できることを見た目でも示す */
+button.server-badge {
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 4px 8px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+button.server-badge:hover,
+button.server-badge:focus-visible {
+  background: #eef1e7;
+  color: #3f4b3a;
+}
+button.server-badge.is-pending {
+  color: #a3542c;
+  background: #fbf1e9;
+}
+button.server-badge.is-pending:hover {
+  background: #f6e5d7;
+}
 .user-pill {
   font: inherit;
   background: #fff;
@@ -1659,6 +1685,68 @@ html.is-mobile .desk-hint { display: none; }
   }
   .notebook-card-bottom > span {
     font-size: 7px;
+  }
+}
+/* トースト: 長い文言でも読みやすく、必要なら操作ボタンを添えられる */
+.toast-banner {
+  max-width: min(92vw, 540px);
+  flex-wrap: wrap;
+  row-gap: 6px;
+  padding: 12px 14px 12px 18px;
+  border-radius: 10px;
+  align-items: center;
+}
+.toast-banner .toast-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+.toast-banner .toast-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.5;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.toast-banner .toast-action {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 999px;
+  padding: 5px 12px;
+  transition: background-color 0.15s ease;
+}
+.toast-banner .toast-action:hover,
+.toast-banner .toast-action:focus-visible {
+  background: rgba(255, 255, 255, 0.36);
+}
+.toast-banner .toast-close {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  color: inherit;
+  opacity: 0.75;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 5px;
+}
+.toast-banner .toast-close:hover,
+.toast-banner .toast-close:focus-visible {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.2);
+}
+@media (max-width: 800px) {
+  .toast-banner {
+    top: calc(env(safe-area-inset-top, 0px) + 76px);
+    left: 12px;
+    right: 12px;
+    max-width: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

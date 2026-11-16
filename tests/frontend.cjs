@@ -59,11 +59,13 @@ function bootWithHistory(initialHash) {  const calls = [];
 }
 
 // Flask接続検出を検証するための独立ブート（fetchを差し替え可能）
-function bootWithFetch(fetchImpl) {
+function bootWithFetch(fetchImpl, seed) {
   let localMounted, localState;
+  const local = storage(), session = storage();
+  if (typeof seed === 'function') seed(local);
   const context = {
     Vue: { ...Vue, onMounted: fn => { localMounted = fn; }, createApp: options => ({ config: {}, mount() { localState = options.setup(); } }) },
-    localStorage: storage(), sessionStorage: storage(),
+    localStorage: local, sessionStorage: session,
     window: {
       addEventListener() {}, removeEventListener() {},
       location: { hash: '', hostname: '127.0.0.1' }
@@ -455,6 +457,16 @@ function bootWithFetch(fetchImpl) {
   assert.equal(ev.defaultPrevented, true, 'Deleteの標準動作を止める');
   assert.equal(state.items.value.length, keepCount - 1, 'Deleteで選択中の付箋を剥がせる');
   assert.equal(state.selectedId.value, null, '剥がしたあとは選択が外れる');
+
+  // 剥がした直後のトーストから「元に戻す」で復元できる（Undo履歴を消費しない）
+  assert.equal(state.toast.value?.action?.label, '元に戻す', '剥がした通知に取り消しボタンが付く');
+  state.toast.value.action.run();
+  assert.equal(state.items.value.length, keepCount, '「元に戻す」で剥がした付箋が元の位置へ戻る');
+  assert.ok(state.items.value[0]?.item_type === 'sticky_note', '元の重なり順（先頭）へ戻る');
+  state.removeItem(state.items.value[0].id);
+  assert.equal(state.items.value.length, keepCount - 1, '検証後は元の状態（1枚少ない）に戻す');
+  assert.equal(state.selectedId.value, null, '剥がしたあとの選択状態も戻る');
+
   state.selectedId.value = state.items.value[0].id;
   state.handleKeyDown(keyEvent({ key: 'Backspace', target: { tagName: 'TEXTAREA' } }));
   assert.equal(state.items.value.length, keepCount - 1, '文字入力中のBackspaceでは剥がさない');
@@ -523,6 +535,37 @@ function bootWithFetch(fetchImpl) {
   assert.equal(state.items.value.length, itemsWhileOpen, 'モーダル表示中はDeleteで剥がさない');
   assert.equal(state.items.value[0].x, xWhileOpen, 'モーダル表示中は矢印キーで動かさない');
   assert.equal(state.showNewPageModal.value, true, '単独キーではモーダルは閉じない（Escで閉じる）');
+
+  // ===== 未同期のページはローカルの編集を優先し、サーバーへ再送する =====
+  const syncPosts = [];
+  const pendingFetch = async (url, options = {}) => {
+    const u = String(url);
+    if (u.includes('/api/health')) return { ok: true, json: async () => ({ status: 'healthy', service: 'QuadTecho Flask API' }) };
+    if (u.includes('/api/users')) return { ok: true, json: async () => ({ success: true, users: [{ id: 1, username: 'guest', display_name: 'ゲスト', circle_name: '未所属' }] }) };
+    if (u.includes('/api/folders')) return { ok: true, json: async () => ({ success: true, folders: [] }) };
+    if (u.includes('/api/pages?')) return { ok: true, json: async () => ({ success: true, pages: [{ id: 1, title: '手帳', page_number: 1 }] }) };
+    if (/\/api\/pages\/1\/items$/.test(u)) {
+      if ((options.method || 'GET').toUpperCase() === 'POST') {
+        syncPosts.push(JSON.parse(options.body));
+        return { ok: true, json: async () => ({ success: true }) };
+      }
+      // サーバーには古い内容が残っている（前回の保存が届かなかった想定）
+      return { ok: true, json: async () => ({ success: true, items: [{ id: 9, item_type: 'sticky_note', content: 'サーバーの古い内容' }] }) };
+    }
+    return { ok: true, json: async () => ({ success: true, posts: [], circles: [], stickers: [], messages: [] }) };
+  };
+  const pendingBoot = bootWithFetch(pendingFetch, ls => {
+    ls.setItem('quadtecho_pending_sync_pages', JSON.stringify([1]));
+    ls.setItem('quadtecho_items_page_1', JSON.stringify([{ id: 5, item_type: 'sticky_note', content: '未同期のローカル編集' }]));
+  });
+  await pendingBoot.mounted();
+  // バックグラウンド再送（fetch → json）の完了までマイクロタスクを流す
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  const pendingState = pendingBoot.state();
+  assert.equal(pendingState.items.value[0].content, '未同期のローカル編集', '未同期ページはローカルの編集を優先して復元する');
+  assert.equal(syncPosts.length, 1, '復元した内容はバックグラウンドでサーバーへ再送する');
+  assert.equal(syncPosts[0].items[0].content, '未同期のローカル編集');
+  assert.equal(pendingState.syncPending.value, false, '再送に成功したら「未同期」表示を解除する');
 
   console.log('PASS: page switching, reload restoration, saved content, multi-page placement, pointer dragging, zoom limits, image & sticky sizing, sticky font size input & size reset, posts, likes, replies, persistence, failure recovery, history traversal, my stickers, login/logout, flask detection, unsaved indicator & keyboard shortcuts');
 })().catch(error => { console.error(error); process.exitCode = 1; });
