@@ -41,7 +41,7 @@ function serveRepoPublicFiles() {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const urlPath = decodeURIComponent((req.url || '').split('?')[0])
-        if (!urlPath.startsWith('/assets/') && !ROOT_FILES.has(urlPath)) return next()
+        if (!urlPath.startsWith('/assets/') && !ROOT_FILES.has(urlPath.replace(/^\//, ''))) return next()
         const filePath = path.join(repoRoot, urlPath)
         if (!filePath.startsWith(repoRoot + path.sep)) return next()
         if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return next()

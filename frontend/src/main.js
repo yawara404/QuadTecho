@@ -1,6 +1,7 @@
 import { createApp } from 'vue';
 
 import './styles/app.css';
+import './styles/design.css';
 import App from './App.vue';
 import { initAutoMarquee } from './auto-marquee.js';
 

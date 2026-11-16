@@ -1,4 +1,5 @@
 <template>
+    <a class="skip-link" href="#main-content">メインコンテンツへ</a>
     <!-- ヘッダー -->
     <header class="techo-header">
       <!-- モバイル用ハンバーガーメニュー（トップバー左上・ロゴの左） -->
@@ -26,42 +27,41 @@
       </a>
 
       <!-- ビュー切替タブ -->
-      <nav class="nav-tabs">
-        <button :class="['nav-tab-btn', { active: currentTab === 'home' }]" @click="currentTab = 'home'">
-          <span>🏠</span> ホーム
+      <nav class="nav-tabs" aria-label="メインナビゲーション">
+        <button :class="['nav-tab-btn', { active: currentTab === 'home' }]" :aria-current="currentTab === 'home' ? 'page' : undefined" @click="currentTab = 'home'">
+          <AppIcon name="home" /> ホーム
         </button>
-        <button :class="['nav-tab-btn', { active: currentTab === 'list' }]" @click="currentTab = 'list'">
-          <span>🗂️</span> 手帳一覧
+        <button :class="['nav-tab-btn', { active: currentTab === 'list' }]" :aria-current="currentTab === 'list' ? 'page' : undefined" @click="currentTab = 'list'">
+          <AppIcon name="library" /> 手帳一覧
         </button>
-        <button :class="['nav-tab-btn', { active: currentTab === 'canvas' }]" @click="currentTab = 'canvas'">
-          <span></span> 手帳を開く
+        <button :class="['nav-tab-btn', { active: currentTab === 'canvas' }]" :aria-current="currentTab === 'canvas' ? 'page' : undefined" @click="currentTab = 'canvas'">
+          <AppIcon name="book" /> 手帳を開く
         </button>
-        <button :class="['nav-tab-btn', { active: currentTab === 'board' }]" @click="switchToBoard">
-          <span>📌</span> 掲示板
+        <button :class="['nav-tab-btn', { active: currentTab === 'board' }]" :aria-current="currentTab === 'board' ? 'page' : undefined" @click="switchToBoard">
+          <AppIcon name="chat" /> 掲示板
         </button>
-        <button :class="['nav-tab-btn', { active: currentTab === 'circles' }]" @click="switchToCircles">
-          <span>⛺</span> サークル
+        <button :class="['nav-tab-btn', { active: currentTab === 'circles' }]" :aria-current="currentTab === 'circles' ? 'page' : undefined" @click="switchToCircles">
+          <AppIcon name="users" /> サークル
         </button>
       </nav>
 
       <!-- ユーザーバッジ ＆ サーバー状態 ＆ 保存ボタン -->
       <div class="header-controls">
-        <div class="server-badge" :title="isFlaskOnline ? 'Flaskサーバーと同期中' : 'ローカル保存中'">
+        <button class="header-help icon-button" @click="guideDialog.open()" aria-label="使い方を見る" title="使い方を見る"><AppIcon name="help" /></button>
+        <div class="server-badge" :title="isFlaskOnline ? 'サーバーと同期しています' : 'このブラウザに保存しています'">
           <span :class="['status-dot', isFlaskOnline ? 'online' : 'offline']"></span>
-          <span>{{ isFlaskOnline ? 'Flask同期' : 'ローカル保存' }}</span>
+          <span>{{ isFlaskOnline ? '同期中' : 'この端末に保存' }}</span>
         </div>
 
-        <div class="user-pill" @click="showUserModal = true">
+        <button type="button" class="user-pill" @click="showUserModal = true" aria-label="アカウントを開く">
           <span class="user-pill-avatar">
             <img v-if="currentUser?.avatar_url" :src="avatarSrc(currentUser.avatar_url)"
               :alt="currentUser?.display_name || 'アイコン'" />
             <template v-else>{{ (currentUser?.display_name || 'ゲ').slice(0, 1) }}</template>
           </span>
           <span class="user-pill-name">{{ currentUser?.display_name || 'ゲスト' }}</span>
-          <span class="user-pill-circle" style="font-size: 10px; color: #dcdde1;">({{ currentUser?.circle_name || '学生'
-            }})</span>
-          <span style="font-size: 9px;">▼</span>
-        </div>
+          <AppIcon name="chevron" />
+        </button>
 
         <button v-if="currentTab === 'canvas'"
           :class="['btn', 'btn-save', 'header-save-btn', { 'is-dirty': isDirty }]" @click="saveCurrentPage"
@@ -73,140 +73,278 @@
 
     <!-- モバイル用ナビゲーションドロワー -->
     <div v-if="mobileMenuOpen" class="menu-overlay" @click="mobileMenuOpen = false"></div>
-    <aside class="mobile-drawer" :class="{ 'is-open': mobileMenuOpen }" aria-label="ナビゲーションメニュー">
+    <aside class="mobile-drawer" :aria-hidden="!mobileMenuOpen" :inert="!mobileMenuOpen" :class="{ 'is-open': mobileMenuOpen }" aria-label="ナビゲーションメニュー">
       <div class="mobile-drawer-head">
         <span class="mobile-drawer-title">メニュー</span>
         <button class="mobile-drawer-close" @click="mobileMenuOpen = false" aria-label="閉じる">✕</button>
       </div>
 
       <button :class="['mobile-nav-btn', { active: currentTab === 'home' }]" @click="openMobileTab('home')">
-        <span>🏠</span> ホーム
+        <AppIcon name="home" /> ホーム
       </button>
       <button :class="['mobile-nav-btn', { active: currentTab === 'list' }]" @click="openMobileTab('list')">
-        <span>🗂️</span> 手帳一覧
+        <AppIcon name="library" /> 手帳一覧
       </button>
       <button :class="['mobile-nav-btn', { active: currentTab === 'canvas' }]" @click="openMobileTab('canvas')">
-        <span>📖</span> 手帳を開く
+        <AppIcon name="book" /> 手帳を開く
       </button>
       <button :class="['mobile-nav-btn', { active: currentTab === 'board' }]" @click="openMobileTab('__board')">
-        <span>📌</span> 掲示板
+        <AppIcon name="chat" /> 掲示板
       </button>
       <button :class="['mobile-nav-btn', { active: currentTab === 'circles' }]" @click="openMobileTab('__circles')">
-        <span>⛺</span> サークル
+        <AppIcon name="users" /> サークル
       </button>
     </aside>
 
     <!-- トースト通知 -->
-    <div v-if="toast" :class="['toast-banner', toast.type]">
+    <div v-if="toast" :class="['toast-banner', toast.type]" role="status" aria-live="polite">
       <span>{{ toast.icon }}</span>
       <span>{{ toast.text }}</span>
     </div>
 
-    <main class="workspace-main">
+    <main id="main-content" class="workspace-main" tabindex="-1">
       <!-- ==============================================
            画面1: ホーム画面（手帳管理ダッシュボード）
            ============================================== -->
       <div v-show="currentTab === 'home'" class="home-dashboard">
-        <!-- ウェルカムヒーロー -->
-        <div class="home-welcome-hero">
-          <div class="hero-greeting">
-            <h2>👋 こんにちは、{{ currentUser?.display_name || '学生' }}さん！</h2>
-            <p>手帳を選んで開くか、新しいノートを作成して予定やアイデアをまとめましょう。</p>
+        <div class="dashboard-topline">
+          <div class="dashboard-breadcrumb">
+            <span class="breadcrumb-dot"></span>MY PERSONAL SPACE<span
+              class="breadcrumb-slash"
+              >/</span
+            ><span>ホーム</span>
           </div>
-          <div class="hero-stats">
-            <div class="stat-badge">
-              <span class="stat-number">{{ pages.length }}</span>
-              <span class="stat-label">手帳ノート</span>
-            </div>
-            <div class="stat-badge">
-              <span class="stat-number">{{ totalItemCount }}</span>
-              <span class="stat-label">配置アイテム</span>
-            </div>
-          </div>
+          <time :datetime="dashboardDate.iso"
+            ><AppIcon name="calendar" />{{ dashboardDate.label }}</time
+          >
         </div>
 
-        <!-- サークル欄（所属表示・サークルページへの入口） -->
-        <div class="home-circle-strip">
-          <div class="home-circle-info">
-            <span class="home-circle-icon">⛺</span>
-            <div>
-              <div class="home-circle-label">所属サークル</div>
-              <div class="home-circle-name">{{ myCircle ? myCircle.name : '未所属' }}</div>
+        <section class="home-hero" aria-labelledby="home-hero-title">
+          <div class="home-hero-copy">
+            <span class="hero-eyebrow"
+              ><span></span> A LITTLE SPACE, JUST FOR YOU</span
+            >
+            <h2 id="home-hero-title">
+              毎日を、<br />わたしの<span>一冊</span>に。
+            </h2>
+            <p>
+              何気ない予定も、ふと浮かんだアイデアも。<br />好きなものを貼って、あなただけの手帳を育てよう。
+            </p>
+            <div class="hero-actions">
+              <button
+                class="btn hero-primary"
+                :disabled="!pages.length"
+                @click="openTechoFromHome(currentPageId)"
+              >
+                <AppIcon name="book" />続きからひらく<AppIcon name="arrow" />
+              </button>
+              <button class="hero-guide" @click="guideDialog.open()">
+                <AppIcon name="help" />はじめての方へ
+              </button>
             </div>
-            <span v-if="myCircle" class="home-circle-count">{{ myCircle.member_count }}人</span>
+            <div class="hero-personal-note">
+              <span class="hero-note-line"></span
+              >{{ currentUser?.display_name || 'ゲスト' }}さん、おかえりなさい。
+            </div>
           </div>
-          <button class="btn btn-secondary" style="font-size: 12px; white-space: nowrap;"
-            @click="switchToCircles">サークルページへ →</button>
-        </div>
+          <div class="home-hero-art">
+            <NotebookArt /><span class="hero-art-caption"
+              >YOUR DAYS. YOUR IDEAS. YOUR NOTEBOOK.</span
+            >
+          </div>
+        </section>
 
-        <!-- 手帳本棚（グリッド一覧） -->
-        <div class="section-header">
-          <h3 class="section-title">📚 あなたの手帳・ノート一覧</h3>
-          <button class="btn btn-save" @click="openNewPageModal">
-            <span>＋ 新しい手帳を作る</span>
+        <div class="home-overview" aria-label="手帳の利用状況">
+          <div class="overview-item">
+            <span class="overview-icon"><AppIcon name="library" /></span
+            ><span class="overview-value"
+              >{{ pages.length }}<small>冊の手帳</small></span
+            >
+          </div>
+          <div class="overview-item">
+            <span class="overview-icon"><AppIcon name="note" /></span
+            ><span class="overview-value"
+              >{{ totalItemCount }}<small>個のアイテム</small></span
+            >
+          </div>
+          <button class="overview-circle" @click="switchToCircles">
+            <span class="overview-icon"><AppIcon name="users" /></span
+            ><span
+              ><small>MY CIRCLE</small
+              ><strong>{{
+                myCircle ? myCircle.name : '仲間とつながろう'
+              }}</strong></span
+            ><span v-if="myCircle" class="circle-member-pill"
+              >{{ myCircle.member_count }}人</span
+            ><AppIcon name="chevron" />
           </button>
         </div>
 
-        <div class="techo-shelf-grid">
-          <!-- 手帳カード -->
-          <div v-for="page in pages" :key="page.id" class="techo-book-card" @click="openTechoFromHome(page.id)">
-            <div class="book-cover-band"></div>
-            <div class="book-card-body">
-              <span class="book-page-num">PAGE {{ page.page_number }}</span>
-              <h4 class="book-title">{{ page.title }}</h4>
-
-              <div class="book-meta">
-                <span>📓 {{ getPageItemCount(page.id) }} 個のメモ</span>
-                <div class="book-card-actions" @click.stop>
-                  <button title="名前変更" @click="openRenameModal(page)">✏️</button>
-                  <button v-if="pages.length > 1" title="削除" @click="deleteCurrentPage(page.id)">🗑️</button>
-                </div>
-              </div>
+        <section class="home-library" aria-labelledby="home-library-title">
+          <div class="library-section-head">
+            <div>
+              <span class="section-eyebrow">MY NOTEBOOKS</span>
+              <h3 id="home-library-title">
+                わたしの本棚<span class="section-count">{{ pages.length }}</span>
+              </h3>
+            </div>
+            <div class="library-section-actions">
+              <button class="text-button" @click="currentTab = 'list'">
+                すべて見る<AppIcon name="arrow" /></button
+              ><button class="btn btn-save" @click="openNewPageModal">
+                <AppIcon name="plus" />新しい手帳
+              </button>
             </div>
           </div>
-
-          <!-- 新規作成カード -->
-          <div class="techo-add-card" @click="openNewPageModal">
-            <span class="add-icon-big">＋</span>
-            <span>新しい手帳・ノートを追加</span>
+          <div class="notebook-shelf" :class="{ 'shelf-four': pages.length >= 3 }">
+            <article
+              v-for="(page, index) in pages.slice(0, 3)"
+              :key="page.id"
+              class="notebook-card"
+              :class="'notebook-tone-' + (index % 4)"
+            >
+              <button
+                class="notebook-cover"
+                @click="openTechoFromHome(page.id)"
+                :aria-label="page.title + 'を開く'"
+              >
+                <span class="cover-spine"></span
+                ><span class="cover-bookmark"></span>
+                <span class="cover-number"
+                  >NOTEBOOK / {{ String(page.page_number).padStart(2, '0') }}</span
+                >
+                <span class="cover-title">{{ page.title }}</span>
+                <span class="cover-rule"></span
+                ><span class="cover-caption">A collection of my everyday.</span>
+                <span class="cover-open"><AppIcon name="arrow" /></span>
+              </button>
+              <div class="notebook-card-bottom">
+                <span
+                  ><AppIcon name="note" />{{
+                    getPageItemCount(page.id)
+                  }}
+                  個のアイテム</span
+                >
+                <div>
+                  <button
+                    class="icon-button"
+                    :aria-label="page.title + 'の名前変更'"
+                    title="名前変更"
+                    @click="openRenameModal(page)"
+                  >
+                    <AppIcon name="pen" /></button
+                  ><button
+                    v-if="pages.length > 1"
+                    class="icon-button notebook-delete"
+                    :aria-label="page.title + 'を削除'"
+                    title="削除"
+                    @click="deleteCurrentPage(page.id)"
+                  >
+                    <AppIcon name="trash" />
+                  </button>
+                </div>
+              </div>
+            </article>
+            <button class="notebook-new" @click="openNewPageModal">
+              <span class="notebook-new-icon"><AppIcon name="plus" /></span
+              ><strong>次の一冊を、ここに。</strong
+              ><span>予定、講義、日記。使い方は自由。</span
+              ><span class="notebook-new-link"
+                >新しい手帳をつくる<AppIcon name="arrow"
+              /></span>
+            </button>
           </div>
-        </div>
+        </section>
 
-        <!-- 下段: 最近のメモ ＆ 掲示板新着 -->
         <div class="home-bottom-grid">
-          <div class="home-panel-box">
-            <h4 style="font-size: 15px; font-weight: 800; margin-bottom: 12px; color: #2c3e50;">📌 最近の付箋メモ</h4>
-            <div v-if="recentStickyNotes.length === 0" style="color: #a4b0be; font-size: 13px;">
-              まだ付箋メモがありません。手帳を開いてメモを貼ってみましょう！</div>
-            <div v-else style="display: flex; flex-direction: column; gap: 8px;">
-              <div v-for="note in recentStickyNotes" :key="note.id"
-                style="padding: 10px 12px; border-radius: 6px; font-size: 13px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); cursor: pointer;"
-                :style="{ backgroundColor: note.bg_color || '#fff9c4' }" @click="openTechoFromHome(note.page_id)">
-                <div style="font-weight: 700; color: #222; margin-bottom: 4px;">{{ note.page_title }}</div>
-                <div style="color: #333; white-space: pre-wrap;">{{ note.content }}</div>
+          <section
+            class="home-panel-box notes-panel"
+            aria-labelledby="recent-notes-title"
+          >
+            <header class="panel-heading">
+              <div>
+                <span class="section-eyebrow">LITTLE THOUGHTS</span>
+                <h3 id="recent-notes-title">最近のメモ</h3>
               </div>
+              <AppIcon name="note" />
+            </header>
+            <div v-if="recentStickyNotes.length === 0" class="home-empty">
+              <span class="empty-illustration"><AppIcon name="pen" /></span
+              ><strong>ひらめきを、ひとつ残そう。</strong>
+              <p>手帳に貼った付箋が、ここに並びます。</p>
+              <button class="text-button" @click="openTechoFromHome(currentPageId)">
+                最初のメモを書いてみる<AppIcon name="arrow" />
+              </button>
             </div>
-          </div>
-
-          <div class="home-panel-box">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-              <h4 style="font-size: 15px; font-weight: 800; color: #2c3e50;">📢 共有掲示板の最新トピック</h4>
-              <button class="btn btn-secondary" style="font-size: 11px; padding: 3px 8px;" @click="switchToBoard">掲示板を見る
-                →</button>
+            <div v-else class="recent-notes-list">
+              <button
+                v-for="note in recentStickyNotes.slice(0, 3)"
+                :key="note.page_id + '-' + note.id"
+                class="recent-note"
+                @click="openTechoFromHome(note.page_id)"
+              >
+                <span
+                  class="recent-note-color"
+                  :style="{ backgroundColor: note.bg_color || '#f4d67f' }"
+                ></span
+                ><span
+                  ><small>{{ note.page_title }}</small
+                  ><strong>{{ note.content }}</strong></span
+                ><AppIcon name="chevron" />
+              </button>
             </div>
-            <div v-if="boardPosts.length === 0" style="color: #a4b0be; font-size: 13px;">掲示板にまだ投稿がありません。</div>
-            <div v-else style="display: flex; flex-direction: column; gap: 8px;">
-              <div v-for="post in boardPosts.slice(0, 3)" :key="post.id"
-                style="padding: 10px; border: 1px solid #ebdcd0; border-radius: 8px; font-size: 12px;">
-                <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-                  <strong style="color: #2c3e50;">{{ post.title }}</strong>
-                  <span style="color: #8395a7; font-size: 11px;">{{ post.time || '最近' }}</span>
-                </div>
-                <div style="color: #555;">{{ post.content.slice(0, 40) }}...</div>
+          </section>
+          <section
+            class="home-panel-box community-panel"
+            aria-labelledby="home-community-title"
+          >
+            <header class="panel-heading">
+              <div>
+                <span class="section-eyebrow">FROM THE COMMUNITY</span>
+                <h3 id="home-community-title">みんなのひとこと</h3>
               </div>
+              <button class="text-button" @click="switchToBoard">
+                掲示板へ<AppIcon name="arrow" />
+              </button>
+            </header>
+            <div v-if="boardPosts.length === 0" class="home-empty">
+              <span class="empty-illustration"><AppIcon name="chat" /></span
+              ><strong>あなたの「好き」を、シェアしよう。</strong>
+              <p>手帳のことも、日々のことも。気軽にひとこと。</p>
+              <button class="text-button" @click="switchToBoard">
+                掲示板をのぞいてみる<AppIcon name="arrow" />
+              </button>
             </div>
-          </div>
+            <div v-else class="home-posts">
+              <button
+                v-for="post in boardPosts.slice(0, 3)"
+                :key="post.id"
+                class="home-post"
+                @click="switchToBoard"
+              >
+                <span class="home-post-avatar">{{
+                  (
+                    post.author_name ||
+                    post.display_name ||
+                    post.username ||
+                    'み'
+                  ).slice(0, 1)
+                }}</span
+                ><span
+                  ><strong>{{ post.title || 'みんなの投稿' }}</strong
+                  ><small>{{ post.content }}</small></span
+                ><AppIcon name="chevron" />
+              </button>
+            </div>
+          </section>
         </div>
+        <footer class="home-footer">
+          <span class="footer-wordmark"
+            >QuadTecho<span>毎日を、わたしの一冊に。</span></span
+          ><button class="text-button" @click="guideDialog.open()">
+            <AppIcon name="help" />使い方ガイド</button
+          ><span class="footer-note">Made for your everyday.</span>
+        </footer>
       </div>
 
       <!-- ==============================================
@@ -216,14 +354,14 @@
         <!-- 一覧ヘッダーバナー -->
         <div class="list-header-banner">
           <div class="list-header-title-group">
-            <h2><span>🗂️</span> マイ手帳・ノート一覧</h2>
+            <span class="section-eyebrow">YOUR PERSONAL LIBRARY</span><h2>手帳・ノート一覧</h2>
             <p>手帳ページをメモ帳感覚で一覧管理。付箋やシールの内容もプレビューできます。</p>
           </div>
 
           <div class="user-sync-status-card">
             <div class="user-sync-info">
               <div class="user-sync-name">👤 {{ currentUser?.display_name || 'ゲスト' }}</div>
-              <div class="user-sync-circle">({{ currentUser?.circle_name || '学生' }}) · {{ isFlaskOnline ? 'Flaskサーバー同期中'
+              <div class="user-sync-circle">({{ currentUser?.circle_name || '学生' }}) · {{ isFlaskOnline ? 'サーバーと同期中'
                 : 'ローカル保存' }}</div>
             </div>
             <button class="btn btn-secondary" style="font-size: 11px; padding: 4px 8px;"
@@ -234,8 +372,8 @@
         <!-- ツールバー（検索 ＆ 新規作成ボタン） -->
         <div class="techo-list-toolbar">
           <div class="search-box-wrap">
-            <span class="search-icon-pos">🔍</span>
-            <input v-model="techoSearchQuery" placeholder="手帳のタイトルや付箋メモの内容で検索..." class="search-input-field" />
+            <AppIcon name="search" class="search-icon-pos" />
+            <input v-model="techoSearchQuery" placeholder="タイトルやメモの内容で検索" aria-label="手帳を検索" class="search-input-field" />
           </div>
 
           <div class="toolbar-action-buttons">
@@ -248,6 +386,7 @@
           </div>
         </div>
 
+        <div v-if="techoSearchQuery && filteredPages.length === 0" class="search-empty" role="status"><AppIcon name="search" /><strong>「{{ techoSearchQuery }}」に一致する手帳はありません</strong><p>別のキーワードで検索するか、フォルダを切り替えてみてください。</p><button class="text-button" @click="techoSearchQuery = ''; selectFolder('all')">検索をリセット<AppIcon name="arrow" /></button></div>
         <!-- メモ帳風手帳カードグリッド -->
         <div class="folder-list-layout">
           <!-- 左：フォルダサイドバー -->
@@ -382,7 +521,7 @@
             <!-- 左: 一覧ナビ ＆ 履歴(Undo/Redo) ＆ 移動 ＆ 中央 -->
             <div class="toolbar-section">
               <button class="ctrl-btn" @click="currentTab = 'list'" title="手帳一覧管理画面に戻る">
-                <span>🗂️</span> 一覧
+                <AppIcon name="library" /> 一覧
               </button>
               <div class="ctrl-divider"></div>
 
@@ -784,7 +923,7 @@
               <div class="community-guide">
                 <strong>小さな会話をはじめよう</strong>
                 <p>気になる投稿にリアクション（❤️ 👏 💡 ☕）。質問や応援は返信スレッドで届けよう。</p>
-                <p style="font-size: 11px; margin-top: 8px; color: #2e7d52;">{{ isFlaskOnline ? 'Flaskサーバー同期中' :
+                <p style="font-size: 11px; margin-top: 8px; color: #2e7d52;">{{ isFlaskOnline ? 'サーバーと同期中' :
                   'ローカルモード（ブラウザ保存）' }}</p>
               </div>
             </aside>
@@ -1080,7 +1219,7 @@
       <div v-show="currentTab === 'circles'" class="circles-dashboard">
         <div class="list-header-banner">
           <div class="list-header-title-group">
-            <h2><span>⛺</span> サークル・部活</h2>
+            <h2><AppIcon name="users" /> サークル・部活</h2>
             <p>気になるサークルに入部したり、新しく立部（設立）できます。所属はプロフィールにも反映されます。</p>
           </div>
 
@@ -1100,7 +1239,7 @@
           <section class="circle-list-pane" aria-label="サークル一覧">
             <div class="techo-list-toolbar">
               <div class="search-box-wrap">
-                <span class="search-icon-pos">🔍</span>
+                <AppIcon name="search" class="search-icon-pos" />
                 <input v-model="circleSearch" placeholder="サークル名・紹介文で検索..." class="search-input-field" />
               </div>
             </div>
@@ -1473,11 +1612,13 @@
 
     <!-- モーダル2: 新規ページ作成 -->
     <div v-if="showNewPageModal" class="modal-backdrop" @click.self="showNewPageModal = false">
-      <div class="modal-dialog">
-        <h3 class="modal-title">📑 新しい手帳・ノートを作成</h3>
+      <div class="modal-dialog new-notebook-dialog" role="dialog" aria-modal="true" aria-labelledby="new-notebook-title">
+        <span class="section-eyebrow">A NEW CHAPTER</span>
+        <h3 id="new-notebook-title" class="modal-title">新しい一冊を、はじめよう。</h3>
+        <p class="new-notebook-hint">好きな名前をつけて、あなただけの手帳に。</p>
         <div class="form-group">
-          <label>手帳のタイトル:</label>
-          <input v-model="newPageTitle" placeholder="例: 5月の予定、試験勉強まとめ" class="form-input" autofocus
+          <label for="new-notebook-name">手帳のタイトル</label>
+          <input id="new-notebook-name" v-model="newPageTitle" placeholder="例: 5月の予定、試験勉強まとめ" class="form-input" autofocus
             @keydown.enter="submitOnEnter($event, confirmCreatePage)" />
         </div>
         <div class="form-group">
@@ -1588,6 +1729,7 @@
         </div>
       </div>
     </div>
+    <GuideDialog ref="guideDialog" @create="openNewPageModal" />
 </template>
 
 <script>
@@ -1595,6 +1737,29 @@
 // テンプレートはビルド時に Vue コンパイラが処理するため、CDN 版の in-DOM
 // テンプレートのような制約（属性の小文字化など）を受けない。
 import { appOptions } from './app.js';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import AppIcon from './components/AppIcon.vue';
+import NotebookArt from './components/NotebookArt.vue';
+import GuideDialog from './components/GuideDialog.vue';
 
-export default { ...appOptions };
+export default {
+  ...appOptions,
+  components: { AppIcon, NotebookArt, GuideDialog },
+  setup() {
+    const state = appOptions.setup();
+    const guideDialog = ref(null);
+    const today = ref(new Date());
+    let dateTimer;
+    onMounted(() => { dateTimer = setInterval(() => { today.value = new Date(); }, 60000); });
+    onUnmounted(() => clearInterval(dateTimer));
+    const dashboardDate = computed(() => ({
+      iso: [today.value.getFullYear(), String(today.value.getMonth() + 1).padStart(2, '0'), String(today.value.getDate()).padStart(2, '0')].join('-'),
+      label: today.value.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }),
+    }));
+    watch(state.showNewPageModal, async (open) => {
+      if (open) { await nextTick(); document.getElementById('new-notebook-name')?.focus(); }
+    });
+    return { ...state, guideDialog, today, dashboardDate };
+  },
+};
 </script>

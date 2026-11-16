@@ -1,13 +1,13 @@
 {
-  "name": "QuadTecho - 学生風手帳サイト",
+  "name": "QuadTecho — 毎日を、わたしの一冊に。",
   "short_name": "QuadTecho",
   "description": "付箋やシールで自由にデコレーションできる、シンプルで使いやすい学生風手帳サイト。",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f4efe6",
-  "theme_color": "#22313f",
+  "background_color": "#f8f8f2",
+  "theme_color": "#2c5141",
   "icons": [
     {
       "src": "./assets/icons/icon-192.png",

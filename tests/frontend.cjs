@@ -365,6 +365,27 @@ function bootWithFetch(fetchImpl) {
   await hf.mounted();
   assert.equal(hf.state().isFlaskOnline.value, true, 'ヘルスチェック成功で Flask同期 になる');
 
+  // 同一オリジンのAPI（Viteプロキシを含む）が使えるなら別ポートを探索しない。
+  const healthCalls = [];
+  const sameOrigin = bootWithFetch(async url => {
+    healthCalls.push(String(url));
+    if (url === '/api/health') return healthResponse();
+    throw new Error('unexpected origin');
+  });
+  assert.equal(await sameOrigin.state().probeFlaskOnce(), true);
+  assert.deepEqual(healthCalls, ['/api/health']);
+
+  // 別アプリやHTMLを返すサーバーを同期先として誤認しない。
+  for (const response of [
+    { ok: true, json: async () => ({ service: 'Other API', status: 'healthy' }) },
+    { ok: true, json: async () => { throw new Error('HTML response'); } },
+    { ok: true, json: async () => ({ service: 'QuadTecho Flask API', status: 'maintenance' }) }
+  ]) {
+    const wrongService = bootWithFetch(async () => response);
+    assert.equal(await wrongService.state().probeFlaskOnce(), false);
+    assert.equal(wrongService.state().isFlaskOnline.value, false);
+  }
+
   // 未起動ならローカル保存のまま（何度呼んでも落ちない）
   const offFetch = async () => { throw new Error('offline'); };
   const hf2 = bootWithFetch(offFetch);

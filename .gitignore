@@ -28,3 +28,7 @@ backend/uploads/*
 # Apache/Flask reverse-proxy config for the local deployment: local-only
 /.htaccess
 /floppy.io/
+
+# Local browser verification artifacts
+/.playwright-cli/
+/output/playwright/

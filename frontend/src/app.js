@@ -3040,32 +3040,18 @@ export function setupQuadTecho() {
         let flaskProbeTimer = null;
 
         async function probeFlaskOnce() {
-          // 公開URL（サブパス配信）では同オリジンのAPIを確認する
-          if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+          // Flask直配信・Viteプロキシでは同一オリジンを優先する。
+          // macOSの5000番など、別サービスへの不要な接続も防げる。
+          const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+          const candidates = [activeFlaskUrl];
+          if (isLocal) candidates.push('', ...[5002, 5000, 5001, 5003].map(port => `http://127.0.0.1:${port}`));
+          for (const origin of new Set(candidates)) {
             try {
-              const res = await fetch(`${activeFlaskUrl}/api/health`);
-              if (!res.ok) { isFlaskOnline.value = false; return false; }
-              try {
-                const h = await res.clone().json();
-                if (h && h.service && h.service !== 'QuadTecho Flask API') { isFlaskOnline.value = false; return false; }
-              } catch (_) { }
-              isFlaskOnline.value = true;
-              return true;
-            } catch (_) {
-              isFlaskOnline.value = false;
-              return false;
-            }
-          }
-          // ローカルは 5000〜5003 を順に探し、QuadTecho のAPIを優先する
-          for (const p of [5000, 5001, 5002, 5003]) {
-            try {
-              const res = await fetch(`http://127.0.0.1:${p}/api/health`);
+              const res = await fetch(`${origin}/api/health`);
               if (!res.ok) continue;
-              try {
-                const h = await res.clone().json();
-                if (h && h.service && h.service !== 'QuadTecho Flask API') continue;
-              } catch (_) { }
-              activeFlaskUrl = `http://127.0.0.1:${p}`;
+              const health = await res.json();
+              if (health?.service !== 'QuadTecho Flask API' || health.status !== 'healthy') continue;
+              activeFlaskUrl = origin;
               isFlaskOnline.value = true;
               return true;
             } catch (_) { }
